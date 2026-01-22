@@ -145,14 +145,26 @@ def _gemini_generate(prompt: str, images: Optional[List[Tuple[bytes, str]]] = No
 
 
 def _extract_images_from_markdown(markdown_text: str) -> List[str]:
-    # Try markdown image syntax first
-    image_urls = re.findall(r"!\[[^\]]*\]\((https?://[^)]+)\)", markdown_text)
-    # Try plain URLs with image extensions
+    # Try markdown image syntax: ![alt](url) or ![alt](url "title")
+    # Capture only the URL part, stop at space or closing paren
+    image_urls = re.findall(r"!\[[^\]]*\]\((https?://[^\s\)\"]+)", markdown_text)
+    
+    # Try plain URLs with image extensions (stop at whitespace, quotes, or parens)
     if not image_urls:
-        image_urls = re.findall(r"(https?://[^\s\"'<>]+\.(?:jpg|jpeg|png|webp|gif))", markdown_text, re.IGNORECASE)
-    # Also try to find Zillow/Redfin CDN image URLs
-    cdn_urls = re.findall(r"(https?://[^\s\"'<>]*(?:zillowstatic|photos\.zillowstatic|ssl\.cdn-redfin)[^\s\"'<>]+)", markdown_text, re.IGNORECASE)
-    all_urls = list(dict.fromkeys(image_urls + cdn_urls))
+        image_urls = re.findall(r"(https?://[^\s\"'<>\)]+\.(?:jpg|jpeg|png|webp|gif))", markdown_text, re.IGNORECASE)
+    
+    # Also try to find Redfin CDN image URLs
+    cdn_urls = re.findall(r"(https?://ssl\.cdn-redfin\.com/[^\s\"'<>\)]+)", markdown_text, re.IGNORECASE)
+    
+    # Clean up URLs - remove any trailing garbage
+    cleaned_urls = []
+    for url in image_urls + cdn_urls:
+        # Strip any trailing garbage
+        url = url.split('"')[0].split("'")[0].split(')')[0].strip()
+        if url and url.startswith('http'):
+            cleaned_urls.append(url)
+    
+    all_urls = list(dict.fromkeys(cleaned_urls))
     print(f"[DEBUG] Extracted {len(all_urls)} image URLs from markdown")
     return all_urls
 
