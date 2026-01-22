@@ -5,15 +5,28 @@ import json
 import os
 import re
 import textwrap
+import time
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Tuple
 
-import time
-
 import requests
 from dotenv import load_dotenv
+from google import genai
 
 load_dotenv()
+
+# Initialize Gemini client
+_genai_client: Optional[genai.Client] = None
+
+
+def _get_genai_client() -> genai.Client:
+    global _genai_client
+    if _genai_client is None:
+        api_key = os.getenv("GEMINI_API_KEY")
+        if not api_key:
+            raise RuntimeError("Missing GEMINI_API_KEY")
+        _genai_client = genai.Client(api_key=api_key)
+    return _genai_client
 
 
 SYSTEM_PROMPT = """
@@ -103,39 +116,29 @@ def _serper_search(query: str) -> Dict[str, Any]:
 
 
 def _gemini_generate(prompt: str, images: Optional[List[bytes]] = None, max_retries: int = 3) -> str:
-    api_key = os.getenv("GEMINI_API_KEY")
-    if not api_key:
-        raise RuntimeError("Missing GEMINI_API_KEY")
-    model = os.getenv("GEMINI_MODEL", "gemini-3-pro-preview")
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
-    parts: List[Dict[str, Any]] = [{"text": prompt}]
+    client = _get_genai_client()
+    model = os.getenv("GEMINI_MODEL", "gemini-3-flash-preview")
+    
+    # Build content parts
+    contents: List[Any] = [prompt]
     if images:
         for image_bytes in images:
-            parts.append(
-                {
-                    "inline_data": {
-                        "mime_type": "image/jpeg",
-                        "data": base64.b64encode(image_bytes).decode("ascii"),
-                    }
-                }
-            )
-    payload = {
-        "contents": [{"role": "user", "parts": parts}],
-        "generationConfig": {
-            "temperature": 0.2,
-            "response_mime_type": "application/json",
-        },
-    }
+            contents.append(genai.types.Part.from_bytes(data=image_bytes, mime_type="image/jpeg"))
     
     for attempt in range(max_retries):
         try:
-            response = _post_json(url, payload, headers={})
-            candidates = response.get("candidates", [])
-            if not candidates:
-                raise RuntimeError("Gemini response missing candidates.")
-            return candidates[0]["content"]["parts"][0]["text"]
-        except requests.exceptions.HTTPError as e:
-            if e.response is not None and e.response.status_code == 429:
+            response = client.models.generate_content(
+                model=model,
+                contents=contents,
+                config=genai.types.GenerateContentConfig(
+                    temperature=0.2,
+                    response_mime_type="application/json",
+                ),
+            )
+            return response.text or ""
+        except Exception as e:
+            error_str = str(e).lower()
+            if "429" in error_str or "rate" in error_str or "quota" in error_str:
                 wait_time = (2 ** attempt) * 5  # 5s, 10s, 20s
                 time.sleep(wait_time)
                 continue
