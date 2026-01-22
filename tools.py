@@ -8,6 +8,8 @@ import textwrap
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Tuple
 
+import time
+
 import requests
 from dotenv import load_dotenv
 
@@ -100,7 +102,7 @@ def _serper_search(query: str) -> Dict[str, Any]:
     return _post_json("https://google.serper.dev/search", {"q": query}, headers)
 
 
-def _gemini_generate(prompt: str, images: Optional[List[bytes]] = None) -> str:
+def _gemini_generate(prompt: str, images: Optional[List[bytes]] = None, max_retries: int = 3) -> str:
     api_key = os.getenv("GEMINI_API_KEY")
     if not api_key:
         raise RuntimeError("Missing GEMINI_API_KEY")
@@ -124,11 +126,21 @@ def _gemini_generate(prompt: str, images: Optional[List[bytes]] = None) -> str:
             "response_mime_type": "application/json",
         },
     }
-    response = _post_json(url, payload, headers={})
-    candidates = response.get("candidates", [])
-    if not candidates:
-        raise RuntimeError("Gemini response missing candidates.")
-    return candidates[0]["content"]["parts"][0]["text"]
+    
+    for attempt in range(max_retries):
+        try:
+            response = _post_json(url, payload, headers={})
+            candidates = response.get("candidates", [])
+            if not candidates:
+                raise RuntimeError("Gemini response missing candidates.")
+            return candidates[0]["content"]["parts"][0]["text"]
+        except requests.exceptions.HTTPError as e:
+            if e.response is not None and e.response.status_code == 429:
+                wait_time = (2 ** attempt) * 5  # 5s, 10s, 20s
+                time.sleep(wait_time)
+                continue
+            raise
+    raise RuntimeError("Gemini API rate limit exceeded after retries. Wait a minute and try again.")
 
 
 def _extract_images_from_markdown(markdown_text: str) -> List[str]:
