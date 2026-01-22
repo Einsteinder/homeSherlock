@@ -172,7 +172,7 @@ function App() {
               <div className="card">
                 <h3 style={{fontSize: '1.125rem', fontWeight: '600', marginBottom: '1rem'}}>📸 Property Photos</h3>
                 <div style={{display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '0.75rem'}}>
-                  {result.listing?.images?.slice(0, 6).map((img, i) => (
+                  {result.listing?.images?.map((img, i) => (
                     <img
                       key={i}
                       src={img}
