@@ -9,6 +9,9 @@ from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Tuple
 
 import requests
+from dotenv import load_dotenv
+
+load_dotenv()
 
 
 SYSTEM_PROMPT = """
@@ -26,7 +29,9 @@ Professional, direct, and evidentiary. Do not be polite; be accurate.
 """.strip()
 
 
-REQUIRED_KEYS = ["GEMINI_API_KEY", "FIRECRAWL_API_KEY", "SERPER_API_KEY"]
+# Only GEMINI_API_KEY is truly required; others are optional with self-hosted Firecrawl
+REQUIRED_KEYS = ["GEMINI_API_KEY"]
+OPTIONAL_KEYS = ["FIRECRAWL_API_KEY", "SERPER_API_KEY"]
 
 
 @dataclass
