@@ -211,14 +211,90 @@ def reset_state() -> None:
 def render_phase_table() -> None:
     table_rows: List[Dict[str, Any]] = []
     for phase in st.session_state["phases"]:
+        status = phase["status"]
+        status_icon = {"completed": "✅", "in_progress": "🔄", "failed": "❌", "not_started": "⏳"}.get(status, "")
         table_rows.append(
             {
                 "Phase": phase["name"],
-                "Status": phase["status"],
+                "Status": f"{status_icon} {status}",
                 "Detail": phase["detail"],
             }
         )
     st.table(table_rows)
+
+
+def render_evidence_section() -> None:
+    """Render evidence data in a user-friendly format."""
+    data = st.session_state.get("data", {})
+    if not data:
+        return
+    
+    st.subheader("📊 Evidence Summary")
+    
+    # Vision findings
+    vision = data.get("vision", {})
+    if vision:
+        col1, col2 = st.columns(2)
+        
+        with col1:
+            st.markdown("### 👁️ Visual Findings")
+            findings = vision.get("findings", [])
+            if findings:
+                for finding in findings:
+                    st.markdown(f"- {finding}")
+            else:
+                st.info("No visual findings detected.")
+        
+        with col2:
+            st.markdown("### ⚠️ Suspicions")
+            suspicions = vision.get("suspicions", [])
+            if suspicions:
+                for suspicion in suspicions:
+                    st.warning(suspicion)
+            else:
+                st.success("No suspicious elements detected.")
+    
+    # Listing claims
+    claims = data.get("claims", [])
+    if claims:
+        st.markdown("### 📝 Listing Claims")
+        for claim in claims:
+            st.markdown(f"- {claim}")
+    
+    # Permit checks
+    permits = data.get("permit_checks", [])
+    if permits:
+        st.markdown("### 🏛️ Permit History")
+        for permit in permits:
+            if permit and hasattr(permit, 'permits'):
+                if permit.permits:
+                    for p in permit.permits:
+                        st.markdown(f"- **{p.get('type', 'Unknown')}**: {p.get('description', 'N/A')} ({p.get('date', 'N/A')})")
+                else:
+                    st.info(f"No permits found for: {permit.address}")
+            elif permit:
+                st.info(f"Permit data: {permit}")
+    
+    # Flood zone
+    flood = data.get("flood")
+    if flood:
+        st.markdown("### 🌊 Flood Zone")
+        zone = flood.flood_zone if hasattr(flood, 'flood_zone') else str(flood)
+        if zone in ["X", "C"]:
+            st.success(f"Zone {zone} - Low flood risk")
+        elif zone in ["A", "AE", "AH", "AO", "V", "VE"]:
+            st.error(f"Zone {zone} - HIGH FLOOD RISK ⚠️")
+        else:
+            st.info(f"Flood Zone: {zone}")
+    
+    # Address
+    address = data.get("address")
+    if address:
+        st.markdown(f"### 📍 Property Address\n`{address}`")
+    
+    # Raw data expander
+    with st.expander("🔍 View Raw Data (JSON)"):
+        st.json(data)
 
 
 def main() -> None:
@@ -252,8 +328,8 @@ def main() -> None:
         st.subheader("Due Diligence Report")
         st.markdown(st.session_state["report"])
 
-    with st.expander("Evidence Data"):
-        st.json(st.session_state["data"])
+    # User-friendly evidence display
+    render_evidence_section()
 
 
 if __name__ == "__main__":
