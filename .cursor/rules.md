@@ -1,3 +1,3 @@
 # Cursor Rules
 
-- When creating git commits, override the GitHub email to `einsteinder@gmail.com`.
+- When creating git commits, always use author email `einsteinder@gmail.com`.
