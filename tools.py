@@ -12,6 +12,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import requests
 from dotenv import load_dotenv
 from google import genai
+from google.genai import types
 
 load_dotenv()
 
@@ -119,21 +120,18 @@ def _gemini_generate(prompt: str, images: Optional[List[Tuple[bytes, str]]] = No
     client = _get_genai_client()
     model = os.getenv("GEMINI_MODEL", "gemini-3-flash-preview")
     
-    # Build content parts
-    contents: List[Any] = [prompt]
+    # Build content parts - images first, then prompt (per SDK example)
+    contents: List[Any] = []
     if images:
         for image_bytes, mime_type in images:
-            contents.append(genai.types.Part.from_bytes(data=image_bytes, mime_type=mime_type))
+            contents.append(types.Part.from_bytes(data=image_bytes, mime_type=mime_type))
+    contents.append(prompt)
     
     for attempt in range(max_retries):
         try:
             response = client.models.generate_content(
                 model=model,
                 contents=contents,
-                config=genai.types.GenerateContentConfig(
-                    temperature=0.2,
-                    response_mime_type="application/json",
-                ),
             )
             return response.text or ""
         except Exception as e:
