@@ -145,10 +145,16 @@ def _gemini_generate(prompt: str, images: Optional[List[Tuple[bytes, str]]] = No
 
 
 def _extract_images_from_markdown(markdown_text: str) -> List[str]:
+    # Try markdown image syntax first
     image_urls = re.findall(r"!\[[^\]]*\]\((https?://[^)]+)\)", markdown_text)
+    # Try plain URLs with image extensions
     if not image_urls:
-        image_urls = re.findall(r"(https?://[^\\s]+\\.(?:jpg|jpeg|png|webp))", markdown_text, re.IGNORECASE)
-    return list(dict.fromkeys(image_urls))
+        image_urls = re.findall(r"(https?://[^\s\"'<>]+\.(?:jpg|jpeg|png|webp|gif))", markdown_text, re.IGNORECASE)
+    # Also try to find Zillow/Redfin CDN image URLs
+    cdn_urls = re.findall(r"(https?://[^\s\"'<>]*(?:zillowstatic|photos\.zillowstatic|ssl\.cdn-redfin)[^\s\"'<>]+)", markdown_text, re.IGNORECASE)
+    all_urls = list(dict.fromkeys(image_urls + cdn_urls))
+    print(f"[DEBUG] Extracted {len(all_urls)} image URLs from markdown")
+    return all_urls
 
 
 def _detect_mime_type(data: bytes) -> str:
@@ -178,7 +184,10 @@ def _download_image(url: str) -> Optional[Tuple[bytes, str]]:
 
 def scrape_listing(listing_url: str) -> Dict[str, Any]:
     data = _firecrawl_scrape(listing_url)
+    print(f"[DEBUG] Firecrawl response keys: {data.keys() if isinstance(data, dict) else 'not a dict'}")
     markdown_text = data.get("markdown", "") if isinstance(data, dict) else ""
+    print(f"[DEBUG] Markdown length: {len(markdown_text)} chars")
+    print(f"[DEBUG] Markdown preview: {markdown_text[:500]}...")
     images = _extract_images_from_markdown(markdown_text)
     listing_text = markdown_text[:12000]
     return {
@@ -221,19 +230,27 @@ def analyze_images(images: List[str]) -> Dict[str, Any]:
     if not images:
         return {"findings": [], "suspicions": [], "claims": [], "note": "No images found."}
 
+    print(f"[DEBUG] Found {len(images)} image URLs: {images[:5]}")
+    
     image_data: List[Tuple[bytes, str]] = []
     for url in images[:5]:
         result = _download_image(url)
         if result:
+            data, mime = result
+            print(f"[DEBUG] Downloaded {url[:80]}... -> {len(data)} bytes, {mime}")
             image_data.append(result)
+        else:
+            print(f"[DEBUG] Failed to download: {url[:80]}...")
 
     if not image_data or not os.getenv("GEMINI_API_KEY"):
         return {
             "findings": [],
             "suspicions": [],
             "claims": [],
-            "note": "Vision analysis skipped (missing images or GEMINI_API_KEY).",
+            "note": f"Vision analysis skipped. Images downloaded: {len(image_data)}, API key: {bool(os.getenv('GEMINI_API_KEY'))}",
         }
+    
+    print(f"[DEBUG] Sending {len(image_data)} images to Gemini")
 
     prompt = textwrap.dedent(
         f"""
