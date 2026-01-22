@@ -115,15 +115,15 @@ def _serper_search(query: str) -> Dict[str, Any]:
     return _post_json("https://google.serper.dev/search", {"q": query}, headers)
 
 
-def _gemini_generate(prompt: str, images: Optional[List[bytes]] = None, max_retries: int = 3) -> str:
+def _gemini_generate(prompt: str, images: Optional[List[Tuple[bytes, str]]] = None, max_retries: int = 3) -> str:
     client = _get_genai_client()
     model = os.getenv("GEMINI_MODEL", "gemini-3-flash-preview")
     
     # Build content parts
     contents: List[Any] = [prompt]
     if images:
-        for image_bytes in images:
-            contents.append(genai.types.Part.from_bytes(data=image_bytes, mime_type="image/jpeg"))
+        for image_bytes, mime_type in images:
+            contents.append(genai.types.Part.from_bytes(data=image_bytes, mime_type=mime_type))
     
     for attempt in range(max_retries):
         try:
@@ -153,13 +153,29 @@ def _extract_images_from_markdown(markdown_text: str) -> List[str]:
     return list(dict.fromkeys(image_urls))
 
 
-def _download_image(url: str) -> Optional[bytes]:
+def _detect_mime_type(data: bytes) -> str:
+    """Detect image mime type from magic bytes."""
+    if data[:4] == b'\x89PNG':
+        return "image/png"
+    if data[:3] == b'\xff\xd8\xff':
+        return "image/jpeg"
+    if data[:4] == b'RIFF' and data[8:12] == b'WEBP':
+        return "image/webp"
+    if data[:6] in (b'GIF87a', b'GIF89a'):
+        return "image/gif"
+    return "image/jpeg"  # fallback
+
+
+def _download_image(url: str) -> Optional[Tuple[bytes, str]]:
+    """Download image and return (bytes, mime_type) tuple."""
     try:
         response = requests.get(url, timeout=30)
         response.raise_for_status()
     except requests.RequestException:
         return None
-    return response.content
+    data = response.content
+    mime_type = _detect_mime_type(data)
+    return (data, mime_type)
 
 
 def scrape_listing(listing_url: str) -> Dict[str, Any]:
@@ -207,13 +223,13 @@ def analyze_images(images: List[str]) -> Dict[str, Any]:
     if not images:
         return {"findings": [], "suspicions": [], "claims": [], "note": "No images found."}
 
-    image_bytes: List[bytes] = []
+    image_data: List[Tuple[bytes, str]] = []
     for url in images[:5]:
-        payload = _download_image(url)
-        if payload:
-            image_bytes.append(payload)
+        result = _download_image(url)
+        if result:
+            image_data.append(result)
 
-    if not image_bytes or not os.getenv("GEMINI_API_KEY"):
+    if not image_data or not os.getenv("GEMINI_API_KEY"):
         return {
             "findings": [],
             "suspicions": [],
@@ -234,7 +250,7 @@ def analyze_images(images: List[str]) -> Dict[str, Any]:
         """
     ).strip()
 
-    response_text = _gemini_generate(prompt, images=image_bytes)
+    response_text = _gemini_generate(prompt, images=image_data)
     return _safe_json_loads(response_text)
 
 
