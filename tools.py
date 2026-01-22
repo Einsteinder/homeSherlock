@@ -104,7 +104,7 @@ def _gemini_generate(prompt: str, images: Optional[List[bytes]] = None) -> str:
     api_key = os.getenv("GEMINI_API_KEY")
     if not api_key:
         raise RuntimeError("Missing GEMINI_API_KEY")
-    model = os.getenv("GEMINI_MODEL", "gemini-1.5-pro")
+    model = os.getenv("GEMINI_MODEL", "gemini-3-pro-preview")
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
     parts: List[Dict[str, Any]] = [{"text": prompt}]
     if images:
