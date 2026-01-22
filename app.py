@@ -231,28 +231,45 @@ def render_evidence_section() -> None:
     
     st.subheader("📊 Evidence Summary")
     
-    # Vision findings
-    vision = data.get("vision", {})
-    if vision:
-        col1, col2 = st.columns(2)
+    # Get listing images
+    listing = data.get("listing", {})
+    images = listing.get("images", [])[:6]  # Show up to 6 images
+    
+    # Layout: Images on left, findings on right
+    col_images, col_findings = st.columns([1, 1])
+    
+    with col_images:
+        st.markdown("### 📸 Listing Photos")
+        if images:
+            # Display images in a 2-column grid
+            for i in range(0, len(images), 2):
+                img_cols = st.columns(2)
+                for j, img_col in enumerate(img_cols):
+                    if i + j < len(images):
+                        with img_col:
+                            st.image(images[i + j], use_container_width=True)
+        else:
+            st.info("No images available.")
+    
+    with col_findings:
+        # Vision findings
+        vision = data.get("vision", {})
         
-        with col1:
-            st.markdown("### 👁️ Visual Findings")
-            findings = vision.get("findings", [])
-            if findings:
-                for finding in findings:
-                    st.markdown(f"- {finding}")
-            else:
-                st.info("No visual findings detected.")
+        st.markdown("### 👁️ Visual Findings")
+        findings = vision.get("findings", [])
+        if findings:
+            for finding in findings:
+                st.markdown(f"• {finding}")
+        else:
+            st.info("No visual findings detected.")
         
-        with col2:
-            st.markdown("### ⚠️ Suspicions")
-            suspicions = vision.get("suspicions", [])
-            if suspicions:
-                for suspicion in suspicions:
-                    st.warning(suspicion)
-            else:
-                st.success("No suspicious elements detected.")
+        st.markdown("### ⚠️ Suspicions")
+        suspicions = vision.get("suspicions", [])
+        if suspicions:
+            for suspicion in suspicions:
+                st.warning(suspicion)
+        else:
+            st.success("No suspicious elements detected.")
     
     # Listing claims
     claims = data.get("claims", [])
