@@ -267,10 +267,18 @@ def analyze_images(images: List[str]) -> Dict[str, Any]:
     if not images:
         return {"findings": [], "suspicions": [], "claims": [], "note": "No images found."}
 
-    print(f"[DEBUG] Found {len(images)} image URLs: {images[:5]}")
+    # Filter out non-property images (logos, icons, maps, etc.)
+    skip_patterns = ['logo', 'icon', 'staticmap', 'maps.google', 'favicon', 'avatar', '/v612', '/vLATEST']
+    property_images = [url for url in images if not any(p in url.lower() for p in skip_patterns)]
+    
+    # Fall back to all images if filtering removed everything
+    if not property_images:
+        property_images = images
+    
+    print(f"[DEBUG] Found {len(images)} total, {len(property_images)} property images: {property_images[:8]}")
     
     image_data: List[Tuple[bytes, str]] = []
-    for url in images[:5]:
+    for url in property_images[:8]:  # Increased limit to 8
         result = _download_image(url)
         if result:
             data, mime = result
