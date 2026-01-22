@@ -74,15 +74,16 @@ def _get_json(url: str, headers: Optional[Dict[str, str]] = None) -> Dict[str, A
 
 
 def _firecrawl_scrape(url: str) -> Dict[str, Any]:
-    api_key = os.getenv("FIRECRAWL_API_KEY")
-    if not api_key:
-        return {"markdown": "", "links": [], "error": "Missing FIRECRAWL_API_KEY"}
+    base_url = os.getenv("FIRECRAWL_BASE_URL", "https://api.firecrawl.dev")
+    api_key = os.getenv("FIRECRAWL_API_KEY", "")
     payload = {
         "url": url,
         "formats": ["markdown", "links"],
     }
-    headers = {"Authorization": f"Bearer {api_key}"}
-    data = _post_json("https://api.firecrawl.dev/v1/scrape", payload, headers)
+    headers: Dict[str, str] = {"Content-Type": "application/json"}
+    if api_key:
+        headers["Authorization"] = f"Bearer {api_key}"
+    data = _post_json(f"{base_url}/v1/scrape", payload, headers)
     return data.get("data", {})
 
 
