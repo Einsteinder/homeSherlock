@@ -3,13 +3,17 @@ from __future__ import annotations
 from dataclasses import dataclass, asdict
 from enum import Enum
 from typing import Any, Dict, List
+import re
 
 import streamlit as st
 
 from tools import (
     analyze_images,
+    extract_listing_claims,
     flood_check_tool,
     generate_report,
+    get_env_status,
+    infer_address,
     permit_search_tool,
     scrape_listing,
 )
@@ -88,6 +92,10 @@ def run_phase_1(listing_url: str) -> None:
     append_log("Status: Bootstrapping Streamlit session...")
     if not listing_url:
         raise ValueError("Listing URL is required.")
+    env_status = get_env_status()
+    missing = [key for key, ok in env_status.items() if not ok]
+    if missing:
+        append_log(f"Status: Missing keys detected - {', '.join(missing)}.")
     update_phase("phase_1", PhaseStatus.COMPLETED, "Skeleton ready.")
     append_log("Status: Input accepted. Ready for visual inspection.")
 
@@ -98,19 +106,34 @@ def run_phase_2(listing_url: str) -> None:
     listing = scrape_listing(listing_url)
     append_log("Status: Gemini Vision detecting renovations...")
     vision = analyze_images(listing.get("images", []))
+    claims = extract_listing_claims(listing.get("listing_text", ""))
     st.session_state["data"]["listing"] = listing
     st.session_state["data"]["vision"] = vision
+    st.session_state["data"]["claims"] = claims
     update_phase("phase_2", PhaseStatus.COMPLETED, "Visual analysis done.")
 
 
 def run_phase_3(address: str) -> None:
     update_phase("phase_3", PhaseStatus.IN_PROGRESS, "Querying permits + flood data.")
-    append_log("Status: Checking permit history...")
-    permits = permit_search_tool(address=address)
-    append_log("Status: Checking flood zone data...")
-    flood = flood_check_tool(address=address)
+    if not address:
+        inferred = infer_address(st.session_state["data"].get("listing", {}).get("listing_text", ""))
+        if inferred:
+            address = inferred
+            append_log(f"Status: Inferred address - {address}.")
+        else:
+            append_log("Status: No address inferred. Permit checks may be limited.")
+    permits = None
+    flood = None
+    if address:
+        append_log("Status: Checking permit history...")
+        permits = permit_search_tool(address=address)
+        append_log("Status: Checking flood zone data...")
+        flood = flood_check_tool(address=address)
+    else:
+        append_log("Status: Skipping permit/flood checks (missing address).")
     st.session_state["data"]["permits"] = permits
     st.session_state["data"]["flood"] = flood
+    st.session_state["data"]["address"] = address
     update_phase("phase_3", PhaseStatus.COMPLETED, "Permit + flood checks done.")
 
 
@@ -119,15 +142,38 @@ def run_phase_4() -> None:
     append_log("Status: Comparing visual evidence vs. legal records...")
     listing = st.session_state["data"].get("listing", {})
     vision = st.session_state["data"].get("vision", {})
-    permits = st.session_state["data"].get("permits")
+    base_permits = st.session_state["data"].get("permits")
     flood = st.session_state["data"].get("flood")
+    address = st.session_state["data"].get("address", "")
+    claims = st.session_state["data"].get("claims", [])
+
+    keywords = []
+    for suspicion in vision.get("suspicions", []):
+        keywords.extend(re.findall(r"[A-Za-z]+", suspicion.lower()))
+    for claim in claims:
+        keywords.extend(re.findall(r"[A-Za-z]+", claim.lower()))
+    keyword_candidates = sorted({kw for kw in keywords if len(kw) > 3})
+    selected_keywords = keyword_candidates[:3]
+
+    permit_checks = []
+    if address:
+        for keyword in selected_keywords:
+            append_log(f"Status: Suspicious! Checking permits for '{keyword}'...")
+            permit_checks.append(permit_search_tool(address=address, keyword=keyword))
+    else:
+        append_log("Status: Skipping keyword permit checks (missing address).")
+
+    if base_permits:
+        permit_checks.append(base_permits)
+
     st.session_state["data"]["evidence"] = {
         "listing_url": listing.get("listing_url", ""),
         "findings": vision.get("findings", []),
         "suspicions": vision.get("suspicions", []),
-        "permits": permits,
+        "permits": permit_checks,
         "flood": flood,
     }
+    st.session_state["data"]["permit_checks"] = permit_checks
     update_phase("phase_4", PhaseStatus.COMPLETED, "Evidence merged.")
 
 
@@ -205,6 +251,9 @@ def main() -> None:
     if st.session_state["report"]:
         st.subheader("Due Diligence Report")
         st.markdown(st.session_state["report"])
+
+    with st.expander("Evidence Data"):
+        st.json(st.session_state["data"])
 
 
 if __name__ == "__main__":
