@@ -167,18 +167,29 @@ def _detect_mime_type(data: bytes) -> str:
         return "image/webp"
     if data[:6] in (b'GIF87a', b'GIF89a'):
         return "image/gif"
+    # SVG detection (text-based)
+    if b'<svg' in data[:200].lower() or b'<?xml' in data[:50]:
+        return "image/svg+xml"
     return "image/jpeg"  # fallback
 
 
 def _download_image(url: str) -> Optional[Tuple[bytes, str]]:
-    """Download image and return (bytes, mime_type) tuple."""
+    """Download image and return (bytes, mime_type) tuple. Skips SVGs."""
+    # Skip SVG URLs - Gemini can't process them
+    if url.lower().endswith('.svg'):
+        print(f"[DEBUG] Skipping SVG: {url[:60]}...")
+        return None
     try:
-        response = requests.get(url, timeout=30)
+        response = requests.get(url, timeout=30, headers={"User-Agent": "Mozilla/5.0"})
         response.raise_for_status()
     except requests.RequestException:
         return None
     data = response.content
     mime_type = _detect_mime_type(data)
+    # Skip SVGs detected by content
+    if mime_type == "image/svg+xml":
+        print(f"[DEBUG] Skipping SVG content: {url[:60]}...")
+        return None
     return (data, mime_type)
 
 
@@ -188,6 +199,20 @@ def scrape_listing(listing_url: str) -> Dict[str, Any]:
     markdown_text = data.get("markdown", "") if isinstance(data, dict) else ""
     print(f"[DEBUG] Markdown length: {len(markdown_text)} chars")
     print(f"[DEBUG] Markdown preview: {markdown_text[:500]}...")
+    
+    # Detect bot protection / CAPTCHA pages
+    bot_indicators = ["captcha", "verify you are human", "press & hold", "not a bot", "reference id"]
+    is_blocked = any(indicator in markdown_text.lower() for indicator in bot_indicators)
+    if is_blocked:
+        print("[DEBUG] WARNING: Bot protection detected! Zillow blocked the scrape.")
+        return {
+            "listing_url": listing_url,
+            "images": [],
+            "listing_text": "",
+            "raw_markdown": markdown_text,
+            "error": "Bot protection detected. Try a Redfin or Realtor.com URL instead.",
+        }
+    
     images = _extract_images_from_markdown(markdown_text)
     listing_text = markdown_text[:12000]
     return {
